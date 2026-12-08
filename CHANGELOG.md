@@ -23,6 +23,10 @@ v0.0.5/v0.0.6. The tags are left in place and explained below.
   v1.5.4-0.20240701034025-d67f41855da4: GO-2026-6278 (weak PRNG for the
   WebSocket mask key), reachable via `realtimews` and
   `providers.DiscoverAnonymousModels`.
+- CI now runs Go 1.27.4 (was 1.27.3): GO-2026-6859 / CVE-2026-97054
+  (stdlib `net/http` `MaxBytesReader` header race, fixed in 1.27.4).
+  This matters for the new body cap above — embedders should likewise
+  build with Go >= 1.27.4 (or >= 1.26.11 on the 1.26 line).
 
 ## [0.0.7] - 2026-11-02
 
