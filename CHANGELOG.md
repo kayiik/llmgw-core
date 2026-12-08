@@ -1,0 +1,67 @@
+# Changelog
+
+All notable changes to `llmgw-core` are documented here. Backfilled from
+commit history and tag/release state as of 2026-12-07 (head `f65a89d`).
+Tags `v0.0.5`/`v0.0.6` exist but have no GitHub releases; the gateway and
+the extension both pin core v0.0.7, so no family dependent references
+v0.0.5/v0.0.6. The tags are left in place and explained below.
+
+## [Unreleased]
+
+### Changed
+- `Engine` now fails closed without an `Authenticator`: configure
+  `Config.Authenticator` or set the explicit `Config.AllowAnonymous`
+  opt-in. Previously a missing authenticator silently served an
+  `anonymous` principal with the default `AllowAllPolicy`.
+- Inbound request bodies on `/v1/chat/completions` and `/v1/messages`
+  are capped at 64 MiB (`http.MaxBytesReader`); oversized bodies get
+  HTTP 413. Embedders should also set `http.Server.ReadTimeout` /
+  `ReadHeaderTimeout` (a library `http.Handler` cannot set those).
+
+### Fixed
+- Bump `github.com/gorilla/websocket` v1.5.3 to
+  v1.5.4-0.20240701034025-d67f41855da4: GO-2026-6278 (weak PRNG for the
+  WebSocket mask key), reachable via `realtimews` and
+  `providers.DiscoverAnonymousModels`.
+
+## [0.0.7] - 2026-11-02
+
+- Merge branch `staging` (`f65a89d`).
+- Align published auth and translation dependencies
+  (`16ec35c`): llm-provider-auth v0.0.2, llm-translate v0.0.5.
+- GitHub release exists.
+
+## [0.0.6] - 2026-10-30
+
+- Preserve terminal usage in prepared streams (`dc06d07`).
+- Note: tag `v0.0.6` exists but has no GitHub release.
+
+## [0.0.5] - 2026-10-30
+
+- Preserve native chat surfaces (`7bce362`).
+- Note: tag `v0.0.5` exists but has no GitHub release.
+
+## [0.0.4] - 2026-10-23
+
+- Use patched Go toolchain in CI (`ac3cb6c`).
+- Merge pull request #3 from staging (`36e8bcd`).
+- Align published translation dependency (`1ab8278`).
+- Add realtime transport and qualified accounting seams (`e3df63f`).
+- Carry multimodal inputs to Gemini and Ollama (`3a23778`).
+- Prepare native-first calls and retain source usage (`254fafd`).
+- GitHub release exists.
+
+## [0.0.3] - 2026-10-13
+
+- Carry `response_format` to Google as structured output (#2, `12e9972`).
+- GitHub release exists.
+
+## [0.0.2] - 2026-10-12
+
+- Carry `response_format` when Chat is served over Responses (#1, `718a5dd`).
+- GitHub release exists.
+
+## [0.0.1] - 2026-10-09
+
+- Initial commit (`7e26adb`).
+- GitHub release exists.
