@@ -14,6 +14,13 @@ import (
 	"github.com/kayiik/llm-translate"
 )
 
+// MaxRequestBodyBytes caps inbound request bodies on the Engine's JSON
+// endpoints (/v1/chat/completions and /v1/messages). Oversized bodies are
+// rejected with HTTP 413. Embedders should additionally set
+// http.Server.ReadTimeout / ReadHeaderTimeout; a library http.Handler
+// cannot set those itself.
+const MaxRequestBodyBytes = 64 << 20 // 64 MiB
+
 // Engine is the core LLM Gateway routing and proxy engine.
 // It implements http.Handler and can be mounted directly on any router.
 type Engine struct {
@@ -88,7 +95,10 @@ func (e *Engine) authenticate(r *http.Request) (*Principal, error) {
 	if e.auth != nil {
 		return e.auth.Authenticate(r)
 	}
-	return &Principal{ID: "anonymous", Type: "anonymous"}, nil
+	if e.config.AllowAnonymous {
+		return &Principal{ID: "anonymous", Type: "anonymous"}, nil
+	}
+	return nil, errors.New("authentication required: configure Config.Authenticator or set Config.AllowAnonymous")
 }
 
 func (e *Engine) handleModels(w http.ResponseWriter, r *http.Request) {
@@ -140,9 +150,8 @@ func (e *Engine) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	bodyBytes, err := io.ReadAll(r.Body)
-	if err != nil {
-		http.Error(w, `{"error":{"message":"read request body failed"}}`, http.StatusBadRequest)
+	bodyBytes, ok := readCappedBody(w, r)
+	if !ok {
 		return
 	}
 
@@ -275,9 +284,8 @@ func (e *Engine) handleMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	bodyBytes, err := io.ReadAll(r.Body)
-	if err != nil {
-		http.Error(w, `{"type":"error","error":{"type":"invalid_request_error","message":"read request failed"}}`, http.StatusBadRequest)
+	bodyBytes, ok := readCappedBody(w, r)
+	if !ok {
 		return
 	}
 
@@ -499,6 +507,24 @@ func (e *Engine) recordTelemetry(ctx context.Context, principal *Principal, targ
 func failoverEligible(err error) bool {
 	var classified ProviderErrorClassifier
 	return errors.As(err, &classified) && classified.ProviderErrorClassification().FailoverEligible
+}
+
+// readCappedBody reads the request body with the MaxRequestBodyBytes cap.
+// It writes the error response itself and reports false when the caller
+// should stop handling the request. A body over the cap gets HTTP 413;
+// other read failures get HTTP 400, as before.
+func readCappedBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	bodyBytes, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxRequestBodyBytes))
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			http.Error(w, `{"error":{"message":"request body too large"}}`, http.StatusRequestEntityTooLarge)
+			return nil, false
+		}
+		http.Error(w, `{"error":{"message":"read request body failed"}}`, http.StatusBadRequest)
+		return nil, false
+	}
+	return bodyBytes, true
 }
 
 func requestCanceled(ctx context.Context, err error) bool {

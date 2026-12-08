@@ -101,6 +101,7 @@ func (m *mockProvider) ListModels(ctx context.Context, cred *core.Credential) ([
 func TestEngineChatCompletionsAndAnthropicMessages(t *testing.T) {
 	var capturedRecord *core.UsageRecord
 	cfg := core.Config{
+		AllowAnonymous: true,
 		Routes: map[string]core.RouteConfig{
 			"smart": {
 				Targets: []core.Target{
@@ -176,7 +177,7 @@ func TestEngineStreamsProviderSSEFrames(t *testing.T) {
 	provider := &mockProvider{id: "stream", stream: func(context.Context, string, map[string]any, *core.Credential) (core.StreamIter, error) {
 		return iter, nil
 	}}
-	engine := core.NewEngine(core.Config{Routes: map[string]core.RouteConfig{
+	engine := core.NewEngine(core.Config{AllowAnonymous: true, Routes: map[string]core.RouteConfig{
 		"streaming": {Targets: []core.Target{{Provider: "stream", Model: "exact"}}},
 	}})
 	engine.RegisterProvider("stream", provider)
@@ -202,7 +203,7 @@ func TestEngineChatStreamAcceptsValidDoneSSEField(t *testing.T) {
 	provider := &mockProvider{id: "stream", stream: func(context.Context, string, map[string]any, *core.Credential) (core.StreamIter, error) {
 		return iter, nil
 	}}
-	engine := core.NewEngine(core.Config{Routes: map[string]core.RouteConfig{
+	engine := core.NewEngine(core.Config{AllowAnonymous: true, Routes: map[string]core.RouteConfig{
 		"route": {Targets: []core.Target{{Provider: "stream", Model: "exact"}}},
 	}})
 	engine.RegisterProvider("stream", provider)
@@ -235,8 +236,9 @@ func TestEngineChatStreamRejectsInvalidTermination(t *testing.T) {
 				return test.iter, nil
 			}}
 			engine := core.NewEngine(core.Config{
-				Routes:    map[string]core.RouteConfig{"route": {Targets: []core.Target{{Provider: "stream", Model: "exact"}}}},
-				UsageHook: core.UsageHookFunc(func(_ context.Context, usage core.UsageRecord) { record = usage }),
+				AllowAnonymous: true,
+				Routes:         map[string]core.RouteConfig{"route": {Targets: []core.Target{{Provider: "stream", Model: "exact"}}}},
+				UsageHook:      core.UsageHookFunc(func(_ context.Context, usage core.UsageRecord) { record = usage }),
 			})
 			engine.RegisterProvider("stream", provider)
 
@@ -265,8 +267,9 @@ func TestEngineChatStreamReturnsAndRecordsPreOutputError(t *testing.T) {
 		return iter, nil
 	}}
 	engine := core.NewEngine(core.Config{
-		Routes:    map[string]core.RouteConfig{"route": {Targets: []core.Target{{Provider: "stream", Model: "exact"}}}},
-		UsageHook: core.UsageHookFunc(func(_ context.Context, usage core.UsageRecord) { record = usage }),
+		AllowAnonymous: true,
+		Routes:         map[string]core.RouteConfig{"route": {Targets: []core.Target{{Provider: "stream", Model: "exact"}}}},
+		UsageHook:      core.UsageHookFunc(func(_ context.Context, usage core.UsageRecord) { record = usage }),
 	})
 	engine.RegisterProvider("stream", provider)
 
@@ -294,7 +297,7 @@ func TestEngineDoesNotFailOverCallerCancellation(t *testing.T) {
 	second := &mockProvider{id: "second", stream: func(context.Context, string, map[string]any, *core.Credential) (core.StreamIter, error) {
 		return nil, errors.New("second target must not run")
 	}}
-	engine := core.NewEngine(core.Config{Routes: map[string]core.RouteConfig{
+	engine := core.NewEngine(core.Config{AllowAnonymous: true, Routes: map[string]core.RouteConfig{
 		"route": {Targets: []core.Target{{Provider: "first", Model: "one"}, {Provider: "second", Model: "two"}}},
 	}})
 	engine.RegisterProvider("first", first)
@@ -338,7 +341,7 @@ func TestEngineFailsOverLegacyProviderFailuresInOrder(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			fallback := &mockProvider{id: "fallback"}
-			engine := core.NewEngine(core.Config{Routes: map[string]core.RouteConfig{
+			engine := core.NewEngine(core.Config{AllowAnonymous: true, Routes: map[string]core.RouteConfig{
 				"route": {Targets: []core.Target{{Provider: "first", Model: "one"}, {Provider: "fallback", Model: "two"}}},
 			}})
 			engine.RegisterProvider("first", test.provider)
@@ -361,7 +364,7 @@ func TestEngineDoesNotFailOverLegacyProviderAuthFailure(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(strings.NewReader("unauthorized")), Header: make(http.Header)}, nil
 	})})
 	fallback := &mockProvider{id: "fallback"}
-	engine := core.NewEngine(core.Config{Routes: map[string]core.RouteConfig{
+	engine := core.NewEngine(core.Config{AllowAnonymous: true, Routes: map[string]core.RouteConfig{
 		"route": {Targets: []core.Target{{Provider: "first", Model: "one"}, {Provider: "fallback", Model: "two"}}},
 	}})
 	engine.RegisterProvider("first", first)
@@ -386,7 +389,7 @@ func TestEngineAnthropicTranslationReceivesFramedProviderSSE(t *testing.T) {
 			[]byte(stream[:17]), []byte(stream[17:43]), []byte(stream[43:]),
 		}}, Header: http.Header{"Content-Type": []string{"text/event-stream"}}}, nil
 	})})
-	engine := core.NewEngine(core.Config{})
+	engine := core.NewEngine(core.Config{AllowAnonymous: true})
 	engine.RegisterProvider("openai", provider)
 
 	body := []byte(`{"model":"openai/exact","stream":true,"max_tokens":32,"messages":[{"role":"user","content":"hi"}]}`)
@@ -432,7 +435,7 @@ func TestEngineAnthropicTranslationDoesNotStopAfterSourceFailure(t *testing.T) {
 			provider := &mockProvider{id: "stream", stream: func(context.Context, string, map[string]any, *core.Credential) (core.StreamIter, error) {
 				return test.iter, nil
 			}}
-			engine := core.NewEngine(core.Config{})
+			engine := core.NewEngine(core.Config{AllowAnonymous: true})
 			engine.RegisterProvider("stream", provider)
 
 			body := []byte(`{"model":"stream/exact","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
@@ -470,3 +473,79 @@ func (r *chunkedReadCloser) Read(p []byte) (int, error) {
 }
 
 func (*chunkedReadCloser) Close() error { return nil }
+
+func TestEngineRejectsUnauthenticatedRequestsByDefault(t *testing.T) {
+	engine := core.NewEngine(core.Config{Routes: map[string]core.RouteConfig{
+		"route": {Targets: []core.Target{{Provider: "mock1", Model: "model-alpha"}}},
+	}})
+	engine.RegisterProvider("mock1", &mockProvider{id: "mock1"})
+
+	// The unauthenticated health endpoint stays open for liveness probes.
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /healthz status=%d, want %d", w.Code, http.StatusOK)
+	}
+
+	for _, tc := range []struct {
+		method, path, body string
+	}{
+		{http.MethodGet, "/v1/models", ""},
+		{http.MethodPost, "/v1/chat/completions", `{"model":"route","messages":[{"role":"user","content":"hi"}]}`},
+		{http.MethodPost, "/v1/messages", `{"model":"mock1/model-alpha","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`},
+	} {
+		var body io.Reader
+		if tc.body != "" {
+			body = strings.NewReader(tc.body)
+		}
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, body))
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("%s %s status=%d, want %d (body=%s)", tc.method, tc.path, w.Code, http.StatusUnauthorized, w.Body.String())
+		}
+	}
+}
+
+func TestEngineAllowAnonymousOptIn(t *testing.T) {
+	engine := core.NewEngine(core.Config{AllowAnonymous: true})
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /v1/models status=%d, want %d", w.Code, http.StatusOK)
+	}
+}
+
+func TestEngineAuthenticatorErrorReturns401(t *testing.T) {
+	engine := core.NewEngine(core.Config{
+		AllowAnonymous: true, // must not rescue a configured authenticator that rejects
+		Authenticator: core.AuthenticatorFunc(func(r *http.Request) (*core.Principal, error) {
+			return nil, errors.New("bad token")
+		}),
+	})
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("GET /v1/models status=%d, want %d", w.Code, http.StatusUnauthorized)
+	}
+}
+
+func TestEngineRejectsOversizedBodies(t *testing.T) {
+	engine := core.NewEngine(core.Config{AllowAnonymous: true})
+	engine.RegisterProvider("mock1", &mockProvider{id: "mock1"})
+
+	// One byte over the cap; content is irrelevant — the cap is enforced
+	// before JSON parsing.
+	oversized := make([]byte, core.MaxRequestBodyBytes+1)
+	for i := range oversized {
+		oversized[i] = ' '
+	}
+	copy(oversized, `{"model":"mock1/model-alpha","messages":[]}`)
+
+	for _, path := range []string{"/v1/chat/completions", "/v1/messages"} {
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, bytes.NewReader(oversized)))
+		if w.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("POST %s status=%d, want %d (body=%q)", path, w.Code, http.StatusRequestEntityTooLarge, w.Body.String())
+		}
+	}
+}

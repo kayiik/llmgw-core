@@ -23,10 +23,10 @@ go get github.com/kayiik/llmgw-core
 
 ### Dependencies
 
-- **llm-provider-auth v0.0.1.** Credentials are stored through its
+- **llm-provider-auth v0.0.2.** Credentials are stored through its
   `tokenstore` contract, browser sign-in runs on its `browseroauth` package,
   and Google service accounts mint tokens through its `gcp` package.
-- **llm-translate v0.0.3.** Conversions report the vendor fields inside
+- **llm-translate v0.0.5.** Conversions report the vendor fields inside
   messages that the target surface cannot carry, and the translation adapter
   enforces those losses; see [Loss policy](#loss-policy). The Anthropic
   provider has no loss report, so it keeps serving the histories it served
@@ -48,8 +48,10 @@ Runtime APIs below.
 package main
 
 import (
+    "errors"
     "net/http"
     "os"
+    "time"
 
     "github.com/kayiik/llmgw-core"
     "github.com/kayiik/llmgw-core/providers"
@@ -57,6 +59,15 @@ import (
 
 func main() {
     engine := core.NewEngine(core.Config{
+        // Required: without an Authenticator the Engine rejects every
+        // request with HTTP 401, unless Config.AllowAnonymous is set
+        // explicitly to opt in to anonymous access.
+        Authenticator: core.AuthenticatorFunc(func(r *http.Request) (*core.Principal, error) {
+            if r.Header.Get("Authorization") != "Bearer "+os.Getenv("LLMGW_API_KEY") {
+                return nil, errors.New("unauthorized")
+            }
+            return &core.Principal{ID: "operator", Type: "api-key"}, nil
+        }),
         Routes: map[string]core.RouteConfig{
             "smart": {
                 Targets: []core.Target{
@@ -71,9 +82,17 @@ func main() {
     engine.RegisterProvider("openai", providers.NewOpenAIProvider("openai", "https://api.openai.com/v1", os.Getenv("OPENAI_API_KEY"), nil))
     engine.RegisterProvider("groq", providers.NewOpenAIProvider("groq", "https://api.groq.com/openai/v1", os.Getenv("GROQ_API_KEY"), nil))
 
-    // Mount on standard HTTP server
-    http.Handle("/v1/", engine)
-    http.ListenAndServe(":8080", nil)
+    // Mount on standard HTTP server. The Engine is a library http.Handler:
+    // it caps inbound JSON bodies at 64 MiB (HTTP 413 above that), but it
+    // cannot set server timeouts itself, so set ReadTimeout and
+    // ReadHeaderTimeout on the http.Server that serves it.
+    srv := &http.Server{
+        Addr:              ":8080",
+        Handler:           http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { engine.ServeHTTP(w, r) }),
+        ReadTimeout:       30 * time.Second,
+        ReadHeaderTimeout: 10 * time.Second,
+    }
+    srv.ListenAndServe()
 }
 ```
 

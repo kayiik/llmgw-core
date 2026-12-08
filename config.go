@@ -33,4 +33,10 @@ type Config struct {
 	PolicyGate         PolicyGate
 	CredentialResolver CredentialResolver
 	UsageHook          UsageHook
+
+	// AllowAnonymous explicitly opts in to serving requests without an
+	// Authenticator. When Authenticator is nil and AllowAnonymous is false
+	// (the default), the Engine rejects every authenticated route with
+	// HTTP 401 instead of silently serving an "anonymous" principal.
+	AllowAnonymous bool
 }

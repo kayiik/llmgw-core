@@ -248,7 +248,8 @@ type ImageGenerator interface {
 }
 
 // Authenticator authenticates an incoming HTTP request.
-// If not configured, requests proceed as anonymous.
+// If not configured, requests are rejected with HTTP 401 unless
+// Config.AllowAnonymous explicitly opts in to anonymous access.
 type Authenticator interface {
 	Authenticate(r *http.Request) (*Principal, error)
 }
