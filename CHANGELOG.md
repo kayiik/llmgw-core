@@ -9,7 +9,7 @@ v0.0.5/v0.0.6. The tags are left in place and explained below.
 ## [Unreleased]
 
 ### Changed
-- Bump `github.com/kayiik/llm-translate` v0.0.5 to v0.0.10. Core
+- Bump `github.com/kayiik/llm-translate` v0.0.5 to v0.0.10 (#5). Core
   standalone now runs the fixed response assessment, including the
   `reasoning_details` assessment (Kilo `meta/muse-ember-1.1:free` returns
   encrypted opaque blobs that previously failed every `/v1/messages`
