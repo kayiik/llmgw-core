@@ -9,6 +9,13 @@ v0.0.5/v0.0.6. The tags are left in place and explained below.
 ## [Unreleased]
 
 ### Changed
+- Bump `github.com/kayiik/llm-translate` v0.0.5 to v0.0.10. Core
+  standalone now runs the fixed response assessment, including the
+  `reasoning_details` assessment (Kilo `meta/muse-ember-1.1:free` returns
+  encrypted opaque blobs that previously failed every `/v1/messages`
+  call) and the earlier `generationId`, `user_tier`, and
+  `tool_calls`-null fixes. Gateway builds were already on the newer
+  assessment via module version selection; this aligns core itself.
 - `Engine` now fails closed without an `Authenticator`: configure
   `Config.Authenticator` or set the explicit `Config.AllowAnonymous`
   opt-in. Previously a missing authenticator silently served an

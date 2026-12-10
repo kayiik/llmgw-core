@@ -26,7 +26,7 @@ go get github.com/kayiik/llmgw-core
 - **llm-provider-auth v0.0.2.** Credentials are stored through its
   `tokenstore` contract, browser sign-in runs on its `browseroauth` package,
   and Google service accounts mint tokens through its `gcp` package.
-- **llm-translate v0.0.5.** Conversions report the vendor fields inside
+- **llm-translate v0.0.10.** Conversions report the vendor fields inside
   messages that the target surface cannot carry, and the translation adapter
   enforces those losses; see [Loss policy](#loss-policy). The Anthropic
   provider has no loss report, so it keeps serving the histories it served
