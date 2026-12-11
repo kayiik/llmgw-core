@@ -134,6 +134,10 @@ jobs:
 
   ci:
     needs: validate
+    # Validate runs on dispatch only because it overrides the skipped
+    # probe with always(); without the same override here, the skip
+    # propagates and CI never runs on a dry run.
+    if: always() && needs.validate.result == 'success'
     uses: ./.github/workflows/ci.yml
 
   publish:
