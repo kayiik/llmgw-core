@@ -2,9 +2,7 @@ github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4 h1:PYKzliEgITj
 github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4/go.mod h1:r4w70xmWCQKmi1ONH4KIaBptdivuRPyosB9RmPlGEwA=
 github.com/kayiik/llm-provider-auth v0.0.2 h1:2+luRSw3V8cef8CF94yRHAuiPGIvMVihflcQKC+sFyM=
 github.com/kayiik/llm-provider-auth v0.0.2/go.mod h1:ZkX5PAVlTomHuglA8dTvrk/inNexe7YQq0Oey+dj8nc=
-github.com/kayiik/llm-translate v0.0.5 h1:uj3YZ96XN/hrCP1n2GS7sZ4G/g/nrjo8sFsWWu3q6Lk=
-github.com/kayiik/llm-translate v0.0.5/go.mod h1:TCmZ3uDwod5ZenNLa07GeA/aMutKKZCJnmfMLvmvl/0=
 github.com/kayiik/llm-translate v0.0.10 h1:GzG76DKThbM2/idWtdodD2nOaBxuDjAOfXwKTGNLubg=
 github.com/kayiik/llm-translate v0.0.10/go.mod h1:TCmZ3uDwod5ZenNLa07GeA/aMutKKZCJnmfMLvmvl/0=
-golang.org/x/net v0.26.0 h1:soB7SVo0PWrY4vPW/+ay0jKDNScG2X9wFeYlXIvJsOQ=
-golang.org/x/net v0.26.0/go.mod h1:5YKkiSynbBIh3p6iOc/vibscux0x38BZDkn8sCUPxHE=
+golang.org/x/net v0.64.0 h1:53ifrhEzp+ONK30skBCpjs0ucZyn/eIpWUhqQQjrFNM=
+golang.org/x/net v0.64.0/go.mod h1:gOcQcV4PHo2QhD63hJ2d6hB5KrznRWNqYXmFsfIVSWc=

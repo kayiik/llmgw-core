@@ -20,7 +20,7 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: 1.27.4 # GO-2026-6859 (CVE-2026-97054): stdlib net/http MaxBytesReader race, fixed in 1.27.4
+          go-version: 1.27.5 # GO-2026-7037/7038/7039/7049/7051/7052: stdlib net/http, encoding/json, mime/multipart, fixed in 1.27.5
 
       - name: Format
         run: test -z "$(gofmt -l .)"
