@@ -5,20 +5,26 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  workflow_call: {}
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   go:
     name: go build / vet / test
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: 1.27.5 # GO-2026-7037/7038/7039/7049/7051/7052: stdlib net/http, encoding/json, mime/multipart, fixed in 1.27.5
 
@@ -38,3 +44,12 @@ jobs:
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.5.0
           govulncheck ./...
+
+      # Semantic wiring actionlint cannot see: reusable-workflow inputs
+      # per trigger, caller/callee permissions, draft-release
+      # visibility and untagged-* readback, resumable uploads, and
+      # Go pin consistency.
+      - name: Validate workflow wiring semantics
+        run: |
+          python3 scripts/check-workflow-wiring.py --self-test
+          python3 scripts/check-workflow-wiring.py

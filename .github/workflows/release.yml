@@ -1,0 +1,208 @@
+name: release
+
+# Tag pushes publish. Manual dispatch is a read-only dry run: it validates
+# the requested version against the current tree and runs CI, but never
+# creates or publishes a release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to validate in vMAJOR.MINOR.PATCH form; never publishes
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  GH_REPO: ${{ github.repository }}
+
+concurrency:
+  group: release-pipeline
+  cancel-in-progress: false
+
+jobs:
+  # Draft releases are only visible with push access, so deciding whether
+  # a tag push is a new release or a resume needs a contents: write
+  # token. Keep it in the smallest possible job: no checkout, no
+  # actions, one inline query. Validate stays read-only.
+  release-probe:
+    name: probe existing release state
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      draft_count: ${{ steps.probe.outputs.draft_count }}
+      published_count: ${{ steps.probe.outputs.published_count }}
+      latest_tag: ${{ steps.probe.outputs.latest_tag }}
+    steps:
+      - name: Count published and draft releases for the tag
+        id: probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TAG" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          releases=$(gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100")
+          # A staged draft reads back with an untagged-* tag_name once
+          # its body has been edited; it keeps the release name, so
+          # match a resumable draft by either.
+          matches=$(printf '%s' "$releases" | jq --arg tag "$TAG" '[.[][] | select(.tag_name == $tag or (.draft == true and .name == $tag and (.tag_name | startswith("untagged-"))))]')
+          latest_tag=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
+          {
+            echo "published_count=$(printf '%s' "$matches" | jq '[.[] | select(.draft == false)] | length')"
+            echo "draft_count=$(printf '%s' "$matches" | jq '[.[] | select(.draft == true)] | length')"
+            echo "latest_tag=$latest_tag"
+          } >> "$GITHUB_OUTPUT"
+
+  validate:
+    name: validate release identity
+    needs: release-probe
+    if: always() && (needs.release-probe.result == 'success' || needs.release-probe.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.identity.outputs.tag }}
+      version: ${{ steps.identity.outputs.version }}
+      commit: ${{ steps.identity.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate tag and source
+        id: identity
+        env:
+          REQUESTED_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+          PUBLISHED_COUNT: ${{ needs.release-probe.outputs.published_count }}
+          DRAFT_COUNT: ${{ needs.release-probe.outputs.draft_count }}
+          LATEST_TAG: ${{ needs.release-probe.outputs.latest_tag }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$REQUESTED_TAG" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || {
+            echo "version must match vMAJOR.MINOR.PATCH" >&2
+            exit 1
+          }
+          # A retracted version must never be released again. Retracted
+          # tags stay in the repository (explain-and-leave), so this
+          # check is what keeps a stray tag push from republishing one.
+          if grep -Eq "^retract( | \()$REQUESTED_TAG([, )]|$)|^retract \[[^]]*$REQUESTED_TAG" go.mod; then
+            echo "$REQUESTED_TAG is retracted in go.mod" >&2
+            exit 1
+          fi
+          grep -Eq "^## \[${REQUESTED_TAG#v}\]" CHANGELOG.md || {
+            echo "CHANGELOG.md has no section for ${REQUESTED_TAG#v}" >&2
+            exit 1
+          }
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            test "${PUBLISHED_COUNT:-0}" -eq 0 || {
+              echo "release already exists for $REQUESTED_TAG; published version tags are immutable" >&2
+              exit 1
+            }
+            test "${DRAFT_COUNT:-0}" -le 1 || {
+              echo "multiple draft releases exist for $REQUESTED_TAG; refusing ambiguous resume" >&2
+              exit 1
+            }
+            if [ -n "${LATEST_TAG:-}" ] && [ "$(printf '%s\n%s\n' "$LATEST_TAG" "$REQUESTED_TAG" | sort -V | tail -1)" != "$REQUESTED_TAG" ]; then
+              echo "release version must be newer than latest published $LATEST_TAG" >&2
+              exit 1
+            fi
+            git fetch --no-tags origin main:refs/remotes/origin/main
+            if [ "${DRAFT_COUNT:-0}" -eq 1 ]; then
+              git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+                echo "draft release commit is no longer on main" >&2
+                exit 1
+              }
+            else
+              test "$(git rev-parse origin/main)" = "$GITHUB_SHA" || {
+                echo "new release tags must point at the current main head" >&2
+                exit 1
+              }
+            fi
+          fi
+          {
+            echo "tag=$REQUESTED_TAG"
+            echo "version=${REQUESTED_TAG#v}"
+            echo "commit=$GITHUB_SHA"
+          } >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: publish GitHub release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [validate, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Stage and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          COMMIT: ${{ needs.validate.outputs.commit }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Notes come from the curated CHANGELOG section validate
+          # required, not generated notes, so they cannot diverge.
+          awk -v version="$VERSION" '
+            $0 ~ "^## \\[" version "\\]" { capture=1; next }
+            capture && /^## \[/ { exit }
+            capture { print }
+          ' CHANGELOG.md > release-notes.md
+          test -s release-notes.md
+
+          releases=$(gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100")
+          # A staged draft reads back with an untagged-* tag_name once
+          # its body has been edited; it keeps the release name, so
+          # match a resumable draft by either.
+          matches=$(printf '%s' "$releases" | jq --arg tag "$TAG" '[.[][] | select(.tag_name == $tag or (.draft == true and .name == $tag and (.tag_name | startswith("untagged-"))))]')
+          match_count=$(printf '%s' "$matches" | jq 'length')
+          published_count=$(printf '%s' "$matches" | jq '[.[] | select(.draft == false)] | length')
+          test "$published_count" -eq 0 || {
+            echo "published release already exists for $TAG" >&2
+            exit 1
+          }
+          if [ "$match_count" -eq 1 ]; then
+            release_id=$(printf '%s' "$matches" | jq -r '.[0].id')
+            test "$(printf '%s' "$matches" | jq -r '.[0].draft')" = "true" || {
+              echo "existing release for $TAG is not a draft" >&2
+              exit 1
+            }
+            gh api --method PATCH "repos/$GH_REPO/releases/$release_id" \
+              -f tag_name="$TAG" -f name="$TAG" --jq .id >/dev/null
+          elif [ "$match_count" -eq 0 ]; then
+            created=$(gh api --method POST "repos/$GH_REPO/releases" \
+              -f tag_name="$TAG" \
+              -f target_commitish="$COMMIT" \
+              -f name="$TAG" \
+              -F draft=true \
+              -F body=@release-notes.md)
+            release_id=$(printf '%s' "$created" | jq -r .id)
+          else
+            echo "expected at most one resumable draft for $TAG, found $match_count" >&2
+            exit 1
+          fi
+
+          # Bind the tag in the same PATCH that clears draft: a staged
+          # draft reads back untagged-*, and editing its body resets it
+          # to a fresh untagged-* even after a repair PATCH.
+          gh api --method PATCH "repos/$GH_REPO/releases/$release_id" \
+            -f body=@release-notes.md --jq .id >/dev/null
+          published=$(gh api --method PATCH "repos/$GH_REPO/releases/$release_id" -f tag_name="$TAG" -F draft=false)
+          test "$(printf '%s' "$published" | jq -r .draft)" = "false"
+          test "$(printf '%s' "$published" | jq -r .tag_name)" = "$TAG"
