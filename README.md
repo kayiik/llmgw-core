@@ -23,7 +23,7 @@ go get github.com/kayiik/llmgw-core
 
 ### Dependencies
 
-- **llm-provider-auth v0.0.2.** Credentials are stored through its
+- **llm-provider-auth v0.0.3.** Credentials are stored through its
   `tokenstore` contract, browser sign-in runs on its `browseroauth` package,
   and Google service accounts mint tokens through its `gcp` package.
 - **llm-translate v0.0.10.** Conversions report the vendor fields inside
