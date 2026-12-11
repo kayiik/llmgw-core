@@ -8,6 +8,14 @@ v0.0.5/v0.0.6. The tags are left in place and explained below.
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `github.com/kayiik/llm-provider-auth` v0.0.2 to v0.0.3. The
+  `browseroauth` flow behind `oauthflow` now requires `https` authorize
+  and token URLs (plain `http` only for a loopback host) and no longer
+  follows redirects on token requests, so an authorization code, client
+  secret or refresh token is never replayed to a redirect target.
+
 ### Fixed
 
 - Releases are now published by a tag-triggered workflow instead of by
