@@ -16,9 +16,15 @@ import (
 
 // MaxRequestBodyBytes caps inbound request bodies on the Engine's JSON
 // endpoints (/v1/chat/completions and /v1/messages). Oversized bodies are
-// rejected with HTTP 413. Embedders should additionally set
-// http.Server.ReadTimeout / ReadHeaderTimeout; a library http.Handler
-// cannot set those itself.
+// rejected with HTTP 413. The cap bounds size, not time: a body that
+// trickles never trips it. Config.RequestBodyTimeout bounds its arrival;
+// embedders should also set http.Server.ReadHeaderTimeout and IdleTimeout
+// on the server that serves the Engine, and no WriteTimeout, which would
+// cut streamed answers off. A server-wide ReadTimeout is a blunt
+// substitute for RequestBodyTimeout: it starts when the connection is
+// accepted and applies to every route sharing the server, so if one is
+// set it must be sized for the largest, slowest legitimate upload, not
+// for an ordinary request.
 const MaxRequestBodyBytes = 64 << 20 // 64 MiB
 
 // Engine is the core LLM Gateway routing and proxy engine.
@@ -150,7 +156,7 @@ func (e *Engine) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	bodyBytes, ok := readCappedBody(w, r)
+	bodyBytes, ok := e.readCappedBody(w, r)
 	if !ok {
 		return
 	}
@@ -284,7 +290,7 @@ func (e *Engine) handleMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	bodyBytes, ok := readCappedBody(w, r)
+	bodyBytes, ok := e.readCappedBody(w, r)
 	if !ok {
 		return
 	}
@@ -509,11 +515,22 @@ func failoverEligible(err error) bool {
 	return errors.As(err, &classified) && classified.ProviderErrorClassification().FailoverEligible
 }
 
-// readCappedBody reads the request body with the MaxRequestBodyBytes cap.
+// readCappedBody reads the request body with the MaxRequestBodyBytes cap
+// and, when configured, the Config.RequestBodyTimeout arrival deadline.
 // It writes the error response itself and reports false when the caller
 // should stop handling the request. A body over the cap gets HTTP 413;
-// other read failures get HTTP 400, as before.
-func readCappedBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+// other read failures, a stalled body included, get HTTP 400, as before.
+// The deadline is cleared before returning, so the provider call and any
+// streamed answer that follow are not cut by it. Where the transport
+// cannot set a deadline (a test recorder), the read proceeds unbounded in
+// time rather than failing.
+func (e *Engine) readCappedBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if timeout := e.config.RequestBodyTimeout; timeout > 0 {
+		controller := http.NewResponseController(w)
+		if err := controller.SetReadDeadline(time.Now().Add(timeout)); err == nil {
+			defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
+		}
+	}
 	bodyBytes, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxRequestBodyBytes))
 	if err != nil {
 		var maxErr *http.MaxBytesError

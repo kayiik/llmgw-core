@@ -8,6 +8,20 @@ v0.0.5/v0.0.6. The tags are left in place and explained below.
 
 ## [Unreleased]
 
+### Added
+
+- `Config.RequestBodyTimeout`: when positive, it bounds how long a client
+  may take to deliver a request body to the Engine's JSON endpoints. The
+  Engine sets it as a per-request read deadline and clears it once the
+  body is read, so streamed answers are not cut. Zero, the default,
+  imposes no deadline and leaves the embedding server and any proxy to
+  govern, as before. The embedding guidance no longer recommends a short
+  server-wide `http.Server.ReadTimeout`, which starts at accept time,
+  applies to every route on the server, and would refuse legitimate slow
+  uploads of bodies up to the 64 MiB cap; it now recommends
+  `RequestBodyTimeout` plus `ReadHeaderTimeout` and `IdleTimeout`, and no
+  `WriteTimeout`.
+
 ### Changed
 
 - Bump `github.com/kayiik/llm-provider-auth` v0.0.2 to v0.0.3. The

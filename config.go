@@ -39,4 +39,18 @@ type Config struct {
 	// (the default), the Engine rejects every authenticated route with
 	// HTTP 401 instead of silently serving an "anonymous" principal.
 	AllowAnonymous bool
+
+	// RequestBodyTimeout, when positive, bounds how long a client may
+	// take to deliver a request body to the Engine's JSON endpoints
+	// (/v1/chat/completions and /v1/messages) once its headers are in.
+	// The Engine sets it as a per-request read deadline and clears it as
+	// soon as the body is read, so a streamed answer that runs longer is
+	// not cut. Zero, the default, imposes no deadline: the embedding
+	// server's own settings and any proxy in front govern. Size it for
+	// the largest legitimate body (see MaxRequestBodyBytes) over the
+	// slowest legitimate link; a body that stalls or trickles past it is
+	// answered 400. Setting it takes over the connection's read deadline
+	// for those endpoints while the body arrives, superseding a
+	// server-wide http.Server.ReadTimeout for that phase.
+	RequestBodyTimeout time.Duration
 }

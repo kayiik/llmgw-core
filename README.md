@@ -83,14 +83,20 @@ func main() {
     engine.RegisterProvider("groq", providers.NewOpenAIProvider("groq", "https://api.groq.com/openai/v1", os.Getenv("GROQ_API_KEY"), nil))
 
     // Mount on standard HTTP server. The Engine is a library http.Handler:
-    // it caps inbound JSON bodies at 64 MiB (HTTP 413 above that), but it
-    // cannot set server timeouts itself, so set ReadTimeout and
-    // ReadHeaderTimeout on the http.Server that serves it.
+    // it caps inbound JSON bodies at 64 MiB (HTTP 413 above that). Set
+    // Config.RequestBodyTimeout to bound how long a client may take to
+    // deliver a body — the Engine clears that deadline once the body is
+    // in, so streamed answers are not cut — and set ReadHeaderTimeout and
+    // IdleTimeout on the http.Server that serves it. Do not set
+    // WriteTimeout, which cuts streamed answers off, and do not use a
+    // short server-wide ReadTimeout as a substitute: it starts when the
+    // connection is accepted, applies to every route on the server, and
+    // must be sized for the largest, slowest legitimate upload.
     srv := &http.Server{
         Addr:              ":8080",
         Handler:           http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { engine.ServeHTTP(w, r) }),
-        ReadTimeout:       30 * time.Second,
         ReadHeaderTimeout: 10 * time.Second,
+        IdleTimeout:       2 * time.Minute,
     }
     srv.ListenAndServe()
 }

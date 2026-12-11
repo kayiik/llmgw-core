@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -547,5 +549,124 @@ func TestEngineRejectsOversizedBodies(t *testing.T) {
 		if w.Code != http.StatusRequestEntityTooLarge {
 			t.Fatalf("POST %s status=%d, want %d (body=%q)", path, w.Code, http.StatusRequestEntityTooLarge, w.Body.String())
 		}
+	}
+}
+
+// pausingStreamIter emits one chunk per pause, so a stream outlives a
+// short body deadline several times over.
+type pausingStreamIter struct {
+	pause time.Duration
+	left  int
+}
+
+func (s *pausingStreamIter) Next() ([]byte, error) {
+	if s.left < 0 {
+		return nil, io.EOF
+	}
+	if s.left == 0 {
+		s.left--
+		return []byte("data: [DONE]\n\n"), nil
+	}
+	s.left--
+	time.Sleep(s.pause)
+	return []byte("data: {\"choices\":[{\"delta\":{\"content\":\"chunk\"}}]}\n\n"), nil
+}
+
+func (s *pausingStreamIter) Close() error { return nil }
+
+// bodyDeadlineEngine serves an Engine with the given body timeout on a
+// real socket: a ResponseRecorder has no connection deadline to observe.
+func bodyDeadlineEngine(t *testing.T, timeout time.Duration) string {
+	t.Helper()
+	engine := core.NewEngine(core.Config{
+		AllowAnonymous:     true,
+		RequestBodyTimeout: timeout,
+		Routes: map[string]core.RouteConfig{
+			"smart": {Targets: []core.Target{{Provider: "mock1", Model: "model-alpha"}}},
+		},
+	})
+	engine.RegisterProvider("mock1", &mockProvider{
+		id: "mock1",
+		stream: func(context.Context, string, map[string]any, *core.Credential) (core.StreamIter, error) {
+			return &pausingStreamIter{pause: 250 * time.Millisecond, left: 4}, nil
+		},
+	})
+	server := httptest.NewServer(engine)
+	t.Cleanup(server.Close)
+	return strings.TrimPrefix(server.URL, "http://")
+}
+
+func rawExchange(t *testing.T, addr, head string) (string, time.Duration) {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	started := time.Now()
+	if _, err := io.WriteString(conn, head); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	answer, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatalf("reading answer: %v (got %q)", err, answer)
+	}
+	return string(answer), time.Since(started)
+}
+
+// With RequestBodyTimeout set, a client that sends headers and then
+// trickles its body forever is cut off and answered, instead of holding
+// the handler and the connection under the size cap alone.
+func TestEngineRequestBodyTimeoutCutsAStalledBody(t *testing.T) {
+	answer, elapsed := rawExchange(t, bodyDeadlineEngine(t, 250*time.Millisecond),
+		"POST /v1/chat/completions HTTP/1.1\r\nHost: engine.test\r\nContent-Type: application/json\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{\"model\":")
+	if !strings.Contains(answer, "400") || !strings.Contains(answer, "read request body failed") {
+		t.Fatalf("answer %q", answer)
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("stalled body held the handler for %s", elapsed)
+	}
+}
+
+// The deadline bounds the body's arrival, not the answer: once the body
+// is in, a streamed response may outlive it several times over.
+func TestEngineStreamAfterTheBodyArrivesIsNotCut(t *testing.T) {
+	body := `{"model":"smart","stream":true,"messages":[]}`
+	answer, _ := rawExchange(t, bodyDeadlineEngine(t, 250*time.Millisecond),
+		"POST /v1/chat/completions HTTP/1.1\r\nHost: engine.test\r\nContent-Type: application/json\r\nContent-Length: "+
+			strconv.Itoa(len(body))+"\r\nConnection: close\r\n\r\n"+body)
+	if strings.Count(answer, `"content":"chunk"`) != 4 || !strings.Contains(answer, "data: [DONE]") {
+		t.Fatalf("stream cut short: %q", answer)
+	}
+}
+
+// Zero, the default, imposes no deadline: a body delivered slowly but
+// completely is served, leaving the embedding server and any proxy to
+// govern. The pause exceeds the deadline the other tests configure.
+func TestEngineWithoutRequestBodyTimeoutServesASlowBody(t *testing.T) {
+	addr := bodyDeadlineEngine(t, 0)
+	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	body := `{"model":"smart","messages":[]}`
+	head := "POST /v1/chat/completions HTTP/1.1\r\nHost: engine.test\r\nContent-Type: application/json\r\nContent-Length: " +
+		strconv.Itoa(len(body)) + "\r\nConnection: close\r\n\r\n"
+	if _, err := io.WriteString(conn, head+body[:10]); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(600 * time.Millisecond)
+	if _, err := io.WriteString(conn, body[10:]); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	answer, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatalf("reading answer: %v (got %q)", err, answer)
+	}
+	if !strings.Contains(string(answer), "200") || !strings.Contains(string(answer), "Hello from mock provider") {
+		t.Fatalf("answer %q", answer)
 	}
 }
