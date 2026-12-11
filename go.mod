@@ -8,4 +8,4 @@ require (
 	github.com/kayiik/llm-translate v0.0.10
 )
 
-require golang.org/x/net v0.26.0 // indirect
+require golang.org/x/net v0.64.0 // indirect
