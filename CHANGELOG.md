@@ -8,6 +8,8 @@ v0.0.5/v0.0.6. The tags are left in place and explained below.
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-11
+
 ### Changed
 - Bump `github.com/kayiik/llm-translate` v0.0.5 to v0.0.10 (#5). Core
   standalone now runs the fixed response assessment, including the
@@ -34,6 +36,12 @@ v0.0.5/v0.0.6. The tags are left in place and explained below.
   (stdlib `net/http` `MaxBytesReader` header race, fixed in 1.27.4).
   This matters for the new body cap above — embedders should likewise
   build with Go >= 1.27.4 (or >= 1.26.11 on the 1.26 line).
+- CI now runs Go 1.27.5 and the indirect `golang.org/x/net`
+  requirement is v0.64.0 (#9): six reachable vulnerabilities reported
+  by `govulncheck` under Go 1.27.4 (GO-2026-7037, GO-2026-7038,
+  GO-2026-7039, GO-2026-7049, GO-2026-7051, GO-2026-7052), the stdlib
+  half fixed in Go 1.27.5 and the x/net half in v0.64.0. Embedders
+  should build with Go >= 1.27.5.
 
 ## [0.0.7] - 2026-11-02
 
