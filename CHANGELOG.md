@@ -8,6 +8,8 @@ v0.0.5/v0.0.6. The tags are left in place and explained below.
 
 ## [Unreleased]
 
+## [0.0.9] - 2026-12-11
+
 ### Added
 
 - `Config.RequestBodyTimeout`: when positive, it bounds how long a client
